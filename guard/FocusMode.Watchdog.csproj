@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AssemblyName>FocusMode.Watchdog</AssemblyName>
+    <Product>집중 모드 종료 감시</Product>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../src/ExitWatchdogProtocol.cs" Link="ExitWatchdogProtocol.cs" />
+  </ItemGroup>
+</Project>

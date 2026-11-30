@@ -45,3 +45,16 @@
 - **옵션 → Windows 로그인 시 자동 시작**에서 로그인할 때 실행할지 정할 수 있어요. 창을 닫으면 트레이에서 계속 실행돼요.
 - 관리자 권한으로 실행한 대상은 Windows가 종료를 거부할 수 있어요. 이 경우 트레이에서 **관리자 권한으로 다시 시작**을 선택할 수 있어요.
 - 제거하려면 먼저 자동 시작을 끄고 저장한 뒤 트레이에서 **종료**를 선택해요. 앱이 종료되면 압축을 풀었던 폴더를 지워요. 사용자별 설정은 `%LOCALAPPDATA%\FocusMode`에 저장돼요.
+
+## 소스에서 빌드하기
+
+`src`에는 WPF 앱 본체와 화면 리소스가 있고, `guard`에는 종료 감시 프로그램이 있어요. 버전별 소스 ZIP도 릴리스에서 받을 수 있어요. [v0.1.1 소스 ZIP](https://github.com/BadaBori/serini-focus-mode/releases/download/v0.1.1/SeriniFocus-v0.1.1-source.zip)
+
+Windows에 .NET 10 SDK를 설치한 뒤, 저장소 루트에서 두 프로젝트를 같은 `out` 폴더로 빌드하세요. [Microsoft .NET 10 SDK 다운로드](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
+
+```powershell
+dotnet build .\src\FocusMode.csproj -c Release -o .\out
+dotnet build .\guard\FocusMode.Watchdog.csproj -c Release -o .\out
+```
+
+`out\FocusMode.exe`를 실행하세요. 소스에서 빌드한 파일은 .NET 10 Desktop Runtime을 사용해요.

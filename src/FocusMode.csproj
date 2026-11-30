@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <AssemblyName>FocusMode</AssemblyName>
+    <Product>세리니가 마가주께!</Product>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/FocusMode.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets/Serin.png" />
+    <Resource Include="Assets/SerinPopup.png" />
+    <Resource Include="Assets/SerinStages/*.png" />
+    <Resource Include="Assets/SerinStages/Stretch/*.png" />
+    <Resource Include="Assets/Cast/*.png" />
+    <Resource Include="Assets/Notices/*.png" />
+    <Resource Include="Assets/FocusMode.ico" />
+    <Resource Include="Assets/FocusModeTray.ico" />
+  </ItemGroup>
+</Project>
