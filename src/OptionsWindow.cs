@@ -17,13 +17,17 @@ internal sealed class OptionsWindow : Window
     private readonly Settings original;
     private readonly Func<Settings, bool> save;
     private readonly List<string> programs;
-    private readonly ToggleButton[] days = new ToggleButton[7];
+    private readonly List<string> websites;
+    private readonly Dictionary<string, LockSchedule> programSchedules;
+    private readonly Dictionary<string, LockSchedule> websiteSchedules;
+    private readonly ScheduleFields scheduleFields;
     private readonly TextBox[] waits = new TextBox[5];
-    private readonly TextBox start;
-    private readonly TextBox end;
     private readonly CheckBox startAtLogin;
     private readonly ListBox targetList;
-    private readonly TextBlock removalHint = Ui.Text("저장된 앱을 빼려면 저장할 때 5단계 확인이 필요해요.", 12.5, Ui.Muted);
+    private readonly ListBox websiteList;
+    private readonly TextBox websiteInput;
+    private readonly CheckBox useBrowserExtension;
+    private readonly TextBlock removalHint = Ui.Text("저장된 항목을 빼려면 저장할 때 5단계 확인이 필요해요.", 12.5, Ui.Muted);
     private readonly TextBlock detectionInfo = Ui.Text("", 12, Ui.Muted);
     private DialogueSettings dialogues;
 
@@ -34,6 +38,9 @@ internal sealed class OptionsWindow : Window
         this.save = save;
         dialogues = settings.Dialogues;
         programs = [.. settings.Programs];
+        websites = [.. settings.Websites];
+        programSchedules = new Dictionary<string, LockSchedule>(settings.ProgramSchedules, StringComparer.OrdinalIgnoreCase);
+        websiteSchedules = new Dictionary<string, LockSchedule>(settings.WebsiteSchedules, StringComparer.OrdinalIgnoreCase);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         PreviewKeyDown += (_, args) =>
         {
@@ -69,29 +76,9 @@ internal sealed class OptionsWindow : Window
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         });
 
-        body.Children.Add(Heading("잠금 일정"));
-        var weekdays = new UniformGrid { Rows = 1, Margin = new Thickness(0, 9, 0, 12) };
-        for (int i = 0; i < days.Length; i++)
-        {
-            days[i] = new ToggleButton
-            {
-                Content = Ui.Days[i],
-                IsChecked = settings.IsDaySelected(i),
-                Style = (Style)FindResource("DayToggle"),
-                Height = 39,
-                FontSize = 16,
-                Margin = CellMargin(i, days.Length),
-            };
-            AutomationProperties.SetName(days[i], Ui.Days[i] + "요일 잠금");
-            weekdays.Children.Add(days[i]);
-        }
-        body.Children.Add(weekdays);
-        var scheduleTimes = new UniformGrid { Rows = 1, Columns = 2 };
-        start = Ui.Input(Settings.FormatMinute(settings.StartMinute), "잠금 시작 시간");
-        end = Ui.Input(Settings.FormatMinute(settings.EndMinute), "잠금 종료 시간");
-        scheduleTimes.Children.Add(Labeled("시작 시간", start, CellMargin(0, 2)));
-        scheduleTimes.Children.Add(Labeled("종료 시간", end, CellMargin(1, 2)));
-        body.Children.Add(scheduleTimes);
+        body.Children.Add(Heading("공통 잠금 일정"));
+        scheduleFields = new ScheduleFields(settings.DefaultSchedule);
+        body.Children.Add(scheduleFields);
 
         var manualRow = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
         var manual = Ui.Button("저장하고 지금 잠그기", () => SaveNow(true), size: 13);
@@ -106,32 +93,80 @@ internal sealed class OptionsWindow : Window
         body.Children.Add(Divider());
 
         body.Children.Add(Heading("차단할 게임과 앱"));
-        targetList = new ListBox
-        {
-            Height = 91,
-            Margin = new Thickness(0, 8, 0, 7),
-            Foreground = Ui.Ink,
-            Background = Ui.Cream,
-            BorderBrush = Ui.Plum,
-            SelectionMode = SelectionMode.Extended,
-            FontSize = 13,
-        };
-        AutomationProperties.SetName(targetList, "차단할 게임과 앱 목록");
-        ScrollViewer.SetHorizontalScrollBarVisibility(targetList, ScrollBarVisibility.Disabled);
+        targetList = CreateTargetList("차단할 게임과 앱 목록");
         body.Children.Add(targetList);
         var targets = new DockPanel();
-        var remove = Ui.Button("선택 삭제", RemovePrograms, size: 13);
+        var remove = Ui.Button("선택 삭제", () => RemoveTargets(targetList, programs, programSchedules), size: 13);
         remove.Margin = new Thickness(7, 0, 0, 0);
         var add = Ui.Button("+ 실행 파일 추가", AddPrograms, size: 13);
         DockPanel.SetDock(remove, Dock.Right);
         DockPanel.SetDock(add, Dock.Right);
         targets.Children.Add(remove);
         targets.Children.Add(add);
+        var programDetail = CreateDetailButton(targetList, programSchedules);
+        DockPanel.SetDock(programDetail, Dock.Right);
+        targets.Children.Add(programDetail);
         var targetHint = Ui.Text("게임이나 앱의 .exe 파일을 선택하세요.", 12.5, Ui.Muted);
         targetHint.TextWrapping = TextWrapping.Wrap;
         targetHint.VerticalAlignment = VerticalAlignment.Center;
         targets.Children.Add(targetHint);
         body.Children.Add(targets);
+
+        body.Children.Add(Divider());
+        body.Children.Add(Heading("차단할 웹사이트"));
+        var browserModeHint = Ui.Text("", 12.5, Ui.Muted);
+        browserModeHint.Margin = new Thickness(0, 5, 0, 0);
+        browserModeHint.TextWrapping = TextWrapping.Wrap;
+        body.Children.Add(browserModeHint);
+        var addWebsiteRow = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var addWebsite = Ui.Button("+ 사이트 추가", AddWebsite, size: 13);
+        addWebsite.Margin = new Thickness(7, 0, 0, 0);
+        DockPanel.SetDock(addWebsite, Dock.Right);
+        addWebsiteRow.Children.Add(addWebsite);
+        websiteInput = Ui.Input("", "차단할 웹사이트 주소");
+        websiteInput.ToolTip = "예: youtube.com";
+        websiteInput.KeyDown += (_, args) =>
+        {
+            if (args.Key == Key.Enter)
+            {
+                args.Handled = true;
+                AddWebsite();
+            }
+        };
+        addWebsiteRow.Children.Add(websiteInput);
+        body.Children.Add(addWebsiteRow);
+        websiteList = CreateTargetList("차단할 웹사이트 목록");
+        body.Children.Add(websiteList);
+        var websiteActions = new DockPanel { LastChildFill = false };
+        var connect = Ui.Button("브라우저 연결", () => new BrowserSetupWindow { Owner = this }.ShowDialog(), size: 13);
+        connect.ToolTip = "확장 프로그램 차단을 사용할 때 연결하세요.";
+        DockPanel.SetDock(connect, Dock.Left);
+        websiteActions.Children.Add(connect);
+        var removeWebsite = Ui.Button("선택 삭제", () => RemoveTargets(websiteList, websites, websiteSchedules), size: 13);
+        removeWebsite.Margin = new Thickness(7, 0, 0, 0);
+        DockPanel.SetDock(removeWebsite, Dock.Right);
+        websiteActions.Children.Add(removeWebsite);
+        var websiteDetail = CreateDetailButton(websiteList, websiteSchedules);
+        DockPanel.SetDock(websiteDetail, Dock.Right);
+        websiteActions.Children.Add(websiteDetail);
+        body.Children.Add(websiteActions);
+        useBrowserExtension = new CheckBox
+        {
+            Content = "확장 프로그램으로 차단",
+            IsChecked = settings.UseBrowserExtension,
+            Margin = new Thickness(0, 8, 0, 0),
+        };
+        void UpdateBrowserMode()
+        {
+            connect.IsEnabled = useBrowserExtension.IsChecked == true;
+            browserModeHint.Text = connect.IsEnabled
+                ? "연결한 브라우저의 확장 프로그램에서 등록한 사이트를 차단해요."
+                : "잠금 중 보고 있는 탭의 주소가 차단 목록과 일치하면 그 탭을 닫아요.";
+        }
+        useBrowserExtension.Checked += (_, _) => UpdateBrowserMode();
+        useBrowserExtension.Unchecked += (_, _) => UpdateBrowserMode();
+        UpdateBrowserMode();
+        body.Children.Add(useBrowserExtension);
         removalHint.Margin = new Thickness(0, 6, 0, 0);
         removalHint.TextWrapping = TextWrapping.Wrap;
         body.Children.Add(removalHint);
@@ -139,11 +174,15 @@ internal sealed class OptionsWindow : Window
         body.Children.Add(Divider());
 
         body.Children.Add(Heading("해제 대기 시간"));
+        var waitHint = Ui.Text("대기 시간을 바꿔 저장하려면 현재 저장된 시간으로 5단계 확인을 거쳐야 해요.", 12.5, Ui.Muted);
+        waitHint.Margin = new Thickness(0, 5, 0, 0);
+        waitHint.TextWrapping = TextWrapping.Wrap;
+        body.Children.Add(waitHint);
         var waitTimes = new UniformGrid { Rows = 1, Margin = new Thickness(0, 9, 0, 12) };
         for (int i = 0; i < waits.Length; i++)
         {
             waits[i] = Ui.Input(settings.WaitSeconds[i].ToString(CultureInfo.InvariantCulture), $"{i + 1}단계 대기 시간(초)");
-            waitTimes.Children.Add(Labeled($"{i + 1}단계 (초)", waits[i], CellMargin(i, waits.Length)));
+            waitTimes.Children.Add(ScheduleFields.Labeled($"{i + 1}단계 (초)", waits[i], ScheduleFields.CellMargin(i, waits.Length)));
         }
         body.Children.Add(waitTimes);
         startAtLogin = new CheckBox
@@ -219,49 +258,97 @@ internal sealed class OptionsWindow : Window
         }
     }
 
-    private void RemovePrograms()
+    private void AddWebsite()
     {
-        foreach (var item in targetList.SelectedItems.OfType<ListBoxItem>())
+        if (WebsiteTarget.Normalize(websiteInput.Text) is not string host)
         {
-            if (item.Tag is string path)
-            {
-                programs.Remove(path);
-            }
+            ShowError("웹사이트 주소를 입력하세요. 예: youtube.com", websiteInput);
+            return;
+        }
+        if (!websites.Contains(host, StringComparer.OrdinalIgnoreCase))
+        {
+            websites.Add(host);
+        }
+        websiteInput.Clear();
+        UpdateTargets();
+        websiteList.SelectedItem = websiteList.Items.OfType<ListBoxItem>().First(item => Equals(item.Tag, host));
+    }
+
+    private void RemoveTargets(ListBox list, List<string> targets, Dictionary<string, LockSchedule> schedules)
+    {
+        foreach (string target in list.SelectedItems.OfType<ListBoxItem>().Select(item => item.Tag).OfType<string>())
+        {
+            targets.Remove(target);
+            schedules.Remove(target);
         }
         UpdateTargets();
     }
 
+    private Button CreateDetailButton(ListBox list, Dictionary<string, LockSchedule> schedules)
+    {
+        var button = Ui.Button("상세 설정", () =>
+        {
+            if (list.SelectedItem is not ListBoxItem { Tag: string target })
+            {
+                return;
+            }
+            LockSchedule common = scheduleFields.Read() ?? original.DefaultSchedule;
+            LockSchedule? custom = schedules.TryGetValue(target, out LockSchedule existing) ? existing : null;
+            var editor = new ItemScheduleWindow(target, common, custom) { Owner = this };
+            if (editor.ShowDialog() != true)
+            {
+                return;
+            }
+            if (editor.Result is { } selected)
+            {
+                schedules[target] = selected;
+            }
+            else
+            {
+                schedules.Remove(target);
+            }
+            UpdateTargets();
+            list.SelectedItem = list.Items.OfType<ListBoxItem>().First(item => Equals(item.Tag, target));
+        }, size: 13);
+        button.Margin = new Thickness(7, 0, 0, 0);
+        button.IsEnabled = false;
+        list.SelectionChanged += (_, _) => button.IsEnabled = list.SelectedItems.Count == 1;
+        return button;
+    }
+
     private void UpdateTargets()
     {
-        removalHint.Visibility = original.HasRemovedPrograms(programs) ? Visibility.Visible : Visibility.Collapsed;
-        targetList.Items.Clear();
-        if (programs.Count == 0)
+        removalHint.Visibility = original.HasRemovedTargets(programs, websites) ? Visibility.Visible : Visibility.Collapsed;
+        FillTargets(targetList, programs, programSchedules, "등록한 게임과 앱이 없어요.", path => $"{Path.GetFileName(path)}   ·   {path}");
+        FillTargets(websiteList, websites, websiteSchedules, "등록한 웹사이트가 없어요.", host => host);
+    }
+
+    private static void FillTargets(ListBox list, List<string> targets, Dictionary<string, LockSchedule> schedules, string empty,
+        Func<string, string> describe)
+    {
+        list.Items.Clear();
+        if (targets.Count == 0)
         {
-            targetList.Items.Add(new ListBoxItem { Content = "등록한 게임과 앱이 없어요.", Foreground = Ui.Muted, IsEnabled = false });
+            list.Items.Add(new ListBoxItem { Content = empty, Foreground = Ui.Muted, IsEnabled = false });
             return;
         }
-
-        foreach (string path in programs)
+        foreach (string item in targets)
         {
-            var text = Ui.Text($"{Path.GetFileName(path)}   ·   {path}", 13);
+            string description = describe(item);
+            bool custom = schedules.TryGetValue(item, out LockSchedule individual);
+            var text = Ui.Text(custom ? $"[개별 일정]  {description}" : description, 13);
             text.TextTrimming = TextTrimming.CharacterEllipsis;
-            targetList.Items.Add(new ListBoxItem { Content = text, Tag = path, ToolTip = path });
+            string tooltip = custom ? $"{description}\n{individual.Describe()}" : description;
+            list.Items.Add(new ListBoxItem { Content = text, Tag = item, ToolTip = tooltip });
         }
     }
 
     private void SaveNow(bool lockNow)
     {
-        if (!Settings.TryParseMinute(start.Text, false, out int startMinute))
+        if (scheduleFields.Read(this) is not { } selected)
         {
-            ShowError("시작 시간을 HH:mm 형식으로 입력하세요. 예: 09:00", start);
             return;
         }
-        if (!Settings.TryParseMinute(end.Text, true, out int endMinute))
-        {
-            ShowError("종료 시간을 HH:mm 형식으로 입력하세요. 자정은 24:00으로 입력할 수 있어요.", end);
-            return;
-        }
-
         var durations = new int[waits.Length];
         for (int i = 0; i < waits.Length; i++)
         {
@@ -272,29 +359,24 @@ internal sealed class OptionsWindow : Window
             }
         }
 
-        int selectedDays = 0;
-        for (int i = 0; i < days.Length; i++)
-        {
-            if (days[i].IsChecked == true)
-            {
-                selectedDays |= 1 << i;
-            }
-        }
-
-        bool scheduleChanged = selectedDays != original.Days
-            || startMinute != original.StartMinute || endMinute != original.EndMinute;
         var updated = new Settings
         {
-            Days = selectedDays,
-            StartMinute = startMinute,
-            EndMinute = endMinute,
+            Days = selected.Days,
+            StartMinute = selected.StartMinute,
+            EndMinute = selected.EndMinute,
             Programs = [.. programs],
+            Websites = [.. websites],
+            UseBrowserExtension = useBrowserExtension.IsChecked == true,
+            ProgramSchedules = programSchedules,
+            WebsiteSchedules = websiteSchedules,
             WaitSeconds = durations,
             StartAtLogin = startAtLogin.IsChecked == true,
             Dialogues = dialogues,
             ManualLock = lockNow || original.ManualLock,
-            ScheduleExceptionUntil = lockNow || scheduleChanged ? null : original.ScheduleExceptionUntil,
+            ScheduleExceptionUntil = lockNow || selected != original.DefaultSchedule ? null : original.ScheduleExceptionUntil,
+            PausedSchedules = lockNow ? [] : [.. original.PausedSchedules],
         };
+        updated.Normalize();
 
         try
         {
@@ -316,15 +398,22 @@ internal sealed class OptionsWindow : Window
         input?.SelectAll();
     }
 
-    private static FrameworkElement Labeled(string caption, TextBox input, Thickness margin)
+    private static ListBox CreateTargetList(string label)
     {
-        var label = Ui.Text(caption, 12.5, Ui.Muted);
-        label.Margin = new Thickness(0, 0, 0, 3);
-        return new StackPanel { Margin = margin, Children = { label, input } };
+        var list = new ListBox
+        {
+            Height = 91,
+            Margin = new Thickness(0, 8, 0, 7),
+            Foreground = Ui.Ink,
+            Background = Ui.Cream,
+            BorderBrush = Ui.Plum,
+            SelectionMode = SelectionMode.Extended,
+            FontSize = 13,
+        };
+        AutomationProperties.SetName(list, label);
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+        return list;
     }
-
-    private static Thickness CellMargin(int index, int length) =>
-        new(index == 0 ? 0 : 4, 0, index == length - 1 ? 0 : 4, 0);
 
     private static FrameworkElement Heading(string title)
     {

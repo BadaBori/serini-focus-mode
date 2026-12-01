@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "세리니가 마가주께! 웹사이트 차단",
+  "version": "0.2.0",
+  "description": "Windows 집중 모드에서 설정한 시간에 웹사이트를 차단해요.",
+  "permissions": ["nativeMessaging", "declarativeNetRequest", "tabs", "alarms"],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "websites@serinifocus.local",
+      "strict_min_version": "128.0"
+    }
+  },
+  "background": { "scripts": ["background.js"] },
+  "action": { "default_popup": "popup.html" }
+}

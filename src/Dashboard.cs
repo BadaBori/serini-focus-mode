@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -142,13 +141,13 @@ internal sealed class Dashboard : Window
     {
         bool locked = settings.IsLocked(now);
         bool manual = settings.ManualLock;
-        bool exception = !locked && settings.ActiveSlot(now) is not null;
-        bool weekdayLock = locked && !manual && settings.Days == 31;
+        bool exception = !locked && settings.HasCurrentSchedule(now);
+        bool weekdayLock = locked && !manual && settings.Days == 31 && settings.IsDefaultScheduleLocked(now);
         heroFirst.Text = manual ? "수동" : locked ? weekdayLock ? "평일" : "일정"
             : exception ? "일시" : "집중 모드";
         heroSecond.Text = weekdayLock ? "잠금중!" : locked ? "잠금 중" : exception ? "해제됨" : "대기 중";
-        heroNote.Text = settings.Programs.Count == 0 ? "옵션에서 차단할 앱을 추가하세요."
-            : locked ? "지정한 게임과 앱을 내가 막아주께!"
+        heroNote.Text = !settings.HasTargets ? "옵션에서 차단할 앱이나 웹사이트를 추가하세요."
+            : locked ? settings.Websites.Count > 0 ? "지정한 앱과 웹사이트를 내가 막아주께!" : "지정한 게임과 앱을 내가 막아주께!"
             : exception ? "현재 잠금 시간대가 끝나면 일정으로 돌아가요." : "설정한 시간에 잠금이 시작돼요.";
         for (int i = 0; i < dayTiles.Length; i++)
         {
@@ -158,18 +157,10 @@ internal sealed class Dashboard : Window
             dayTiles[i].ToolTip = isLockedDay ? $"{Ui.Days[i]}요일 잠금 일정 있음" : $"{Ui.Days[i]}요일 잠금 일정 없음";
         }
 
-        if (settings.Days == 0)
-        {
-            period.Text = "자동 잠금 일정 없음";
-        }
-        else
-        {
-            string days = string.Join("·", Ui.Days.Where((_, i) => settings.IsDaySelected(i)));
-            string overnight = settings.EndMinute <= settings.StartMinute ? "다음 날 " : "";
-            period.Text = $"{days}  {Settings.FormatMinute(settings.StartMinute)} – {overnight}{Settings.FormatMinute(settings.EndMinute)}";
-        }
-
-        appCount.Text = $"제한 앱 {settings.Programs.Count}개";
+        string individual = settings.ProgramSchedules.Count + settings.WebsiteSchedules.Count > 0 ? "  ·  항목별 일정 있음" : "";
+        period.Text = settings.DefaultSchedule.Describe() + individual;
+        string sites = settings.Websites.Count > 0 ? $"  ·  사이트 {settings.Websites.Count}개" : "";
+        appCount.Text = $"제한 앱 {settings.Programs.Count}개{sites}";
         action.Content = locked ? "잠금 풀기" : "지금 잠그기";
     }
 }

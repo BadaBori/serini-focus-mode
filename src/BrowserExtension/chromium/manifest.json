@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "세리니가 마가주께! 웹사이트 차단",
+  "version": "0.2.0",
+  "description": "Windows 집중 모드에서 설정한 시간에 웹사이트를 차단해요.",
+  "minimum_chrome_version": "120",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzGkMx5QHXqNVXu2zGlR0poBdwNp3vmqVO/bnG354Y//bf7/oQVL5UweKC/i+OP+A03QOOuHZAWUDAvGP2bsxdRAD3g0hEe2OJc85OSpO1unZTY6PsleX2+rozJNzGD2TE3pu+2z5t/J0OVzLOHPAp84Aln8BeMRVV4IGWGiV9T3N8aQaz5sChDC2AamDoyIn86Dr3Mecar7g85mtuQTils8TnvHhg2QvWty70srb1vdFErnsAzcwYGLGwv4qFr44JRUWfjVVymSt2146623QFmARiidEMpjmH411ZLjUqwV2xsqGhjMl1VYvMLtsjIWSmdu3Vv2qm2Oi3tkBeMamGQIDAQAB",
+  "permissions": ["nativeMessaging", "declarativeNetRequest", "tabs", "alarms"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html" }
+}

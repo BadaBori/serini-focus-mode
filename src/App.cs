@@ -24,6 +24,9 @@ internal sealed class App : Application
     private Dashboard dashboard = null!;
     private Forms.NotifyIcon tray = null!;
     private DispatcherTimer schedule = null!;
+    private WebsiteRulesServer? websiteRules;
+    private DesktopWebsiteBlocker? desktopWebsites;
+    private DateTime? nextScheduleCheck;
     private OptionsWindow? options;
     private SerinToast? toast;
     private EventWaitHandle? intentionalExit;
@@ -32,12 +35,18 @@ internal sealed class App : Application
     private bool inConfirmation;
     private bool restartingAsAdministrator;
     private long lastNotice;
+    private long lastWebsiteNotice;
     private long lastPermissionNotice;
     private int lastKeptPreset = -1;
 
     [STAThread]
     public static int Main(string[] args)
     {
+        if (BrowserConnection.IsNativeLaunch(args))
+        {
+            return BrowserConnection.RunNativeHost();
+        }
+
         if (args.Contains(AdminRestart.Argument) && !AdminRestart.WaitForPreviousInstance(args))
         {
             return 1;
@@ -108,13 +117,15 @@ internal sealed class App : Application
         }
 
         blocker = new ProgramBlocker(OnBlocked, OnBlockAccessDenied);
+        websiteRules = new WebsiteRulesServer();
+        desktopWebsites = new DesktopWebsiteBlocker(Dispatcher, OnWebsiteBlocked);
         processEvents = new ProcessEvents(Dispatcher, blocker.SessionId, OnProcessStarted, OnDetectionMode);
         schedule = new DispatcherTimer();
         schedule.Tick += (_, _) => RefreshSchedule();
         SystemEvents.TimeChanged += OnTimeChanged;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         processEvents.Start();
-        RefreshSchedule(targetsChanged: true, announce: false);
+        RefreshSchedule(announce: false);
         intentionalExit = ExitWatchdog.Start();
         if (intentionalExit is null)
         {
@@ -199,15 +210,26 @@ internal sealed class App : Application
 
     private bool SaveOptions(Settings updated)
     {
-        if (settings.HasRemovedPrograms(updated.Programs) && !Confirm("차단 앱 삭제 대기", "삭제하고 저장"))
+        bool waitsChanged = !settings.WaitSeconds.SequenceEqual(updated.WaitSeconds);
+        bool targetsRemoved = settings.HasRemovedTargets(updated.Programs, updated.Websites);
+        if (waitsChanged || targetsRemoved)
         {
-            return false;
+            string heading = (waitsChanged, targetsRemoved) switch
+            {
+                (true, true) => "목록 및 대기 시간 변경",
+                (true, false) => "해제 대기 시간 변경",
+                _ => "차단 항목 삭제 대기",
+            };
+            if (!Confirm(heading, waitsChanged ? "변경하고 저장" : "삭제하고 저장"))
+            {
+                return false;
+            }
         }
 
         store.Save(updated);
         settings = updated;
         ApplyStartup();
-        RefreshSchedule(targetsChanged: true);
+        RefreshSchedule();
         return true;
     }
 
@@ -223,7 +245,7 @@ internal sealed class App : Application
         }
     }
 
-    private void RefreshSchedule(bool targetsChanged = false, bool announce = true)
+    private void RefreshSchedule(bool announce = true)
     {
         schedule.Stop();
         DateTime now = DateTime.Now;
@@ -243,16 +265,14 @@ internal sealed class App : Application
             }
         }
 
-        if (targetsChanged)
-        {
-            blocker.Configure(settings.Programs, locked);
-        }
-        else
-        {
-            blocker.SetLocked(locked);
-        }
+        string[] programs = settings.ActivePrograms(now);
+        blocker.Configure(programs, programs.Length != 0);
+        string[] websites = settings.ActiveWebsites(now);
+        desktopWebsites?.Configure(settings.UseBrowserExtension ? [] : websites);
+        websiteRules?.Publish(settings.UseBrowserExtension ? websites : []);
 
-        if (settings.NextScheduleCheck(now) is { } next)
+        nextScheduleCheck = settings.NextScheduleCheck(now);
+        if (nextScheduleCheck is { } next)
         {
             TimeSpan delay = next.ToUniversalTime() - DateTime.UtcNow;
             schedule.Interval = delay > TimeSpan.Zero ? delay : TimeSpan.FromMilliseconds(1);
@@ -262,7 +282,7 @@ internal sealed class App : Application
 
     private void OnProcessStarted(int pid, string? name)
     {
-        if (settings.IsLocked(DateTime.Now) != isLocked)
+        if (nextScheduleCheck <= DateTime.Now)
         {
             RefreshSchedule();
         }
@@ -295,6 +315,15 @@ internal sealed class App : Application
         {
             lastNotice = Stopwatch.GetTimestamp();
             Voice("앱 차단", settings.Dialogues.Blocked, name, SerinNoticeKind.Blocked);
+        }
+    }
+
+    private void OnWebsiteBlocked(string domain)
+    {
+        if (!inConfirmation && (lastWebsiteNotice == 0 || Stopwatch.GetElapsedTime(lastWebsiteNotice).TotalSeconds >= 8))
+        {
+            lastWebsiteNotice = Stopwatch.GetTimestamp();
+            Voice("사이트 차단", settings.Dialogues.Blocked, domain, SerinNoticeKind.Blocked);
         }
     }
 
@@ -356,7 +385,7 @@ internal sealed class App : Application
 
         DateTime now = DateTime.Now;
         string time = settings.ManualLock ? "직접 해제할 때"
-            : (isLocked ? settings.ActiveSlot(now)?.End ?? now : now).ToString("HH:mm");
+            : (isLocked ? settings.CurrentLockEnd(now) ?? now : now).ToString("HH:mm");
         lastDialogues.TryGetValue(heading, out string? previous);
         if (DialogueSettings.Pick(lines, app, time, previous) is { } message)
         {
@@ -404,8 +433,17 @@ internal sealed class App : Application
 
         bool wasManual = settings.ManualLock;
         DateTime? previousException = settings.ScheduleExceptionUntil;
+        List<SchedulePause> previousPauses = settings.PausedSchedules;
         settings.ManualLock = !locked;
-        settings.ScheduleExceptionUntil = locked ? settings.ActiveSlot(DateTime.Now)?.End : null;
+        if (locked)
+        {
+            settings.PauseCurrentSchedules(DateTime.Now);
+        }
+        else
+        {
+            settings.ScheduleExceptionUntil = null;
+            settings.PausedSchedules = [];
+        }
         try
         {
             store.Save(settings);
@@ -414,6 +452,7 @@ internal sealed class App : Application
         {
             settings.ManualLock = wasManual;
             settings.ScheduleExceptionUntil = previousException;
+            settings.PausedSchedules = previousPauses;
             Notice("잠금 안내", "잠금 상태를 저장할 수 없어요.");
         }
         RefreshSchedule();
@@ -472,7 +511,7 @@ internal sealed class App : Application
         return confirmed;
     }
 
-    private bool NeedsExitConfirmation() => settings.IsLocked(DateTime.Now) && settings.Programs.Count > 0;
+    private bool NeedsExitConfirmation() => settings.IsLocked(DateTime.Now) && settings.HasTargets;
 
     private void RecoverExitConfirmation()
     {
@@ -530,6 +569,8 @@ internal sealed class App : Application
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         schedule?.Stop();
         processEvents?.Dispose();
+        desktopWebsites?.Dispose();
+        websiteRules?.Dispose();
         blocker?.SetLocked(false);
         if (tray is not null)
         {

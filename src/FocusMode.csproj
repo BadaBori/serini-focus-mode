@@ -6,6 +6,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <AssemblyName>FocusMode</AssemblyName>
+    <Version>0.2.3</Version>
     <Product>세리니가 마가주께!</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/FocusMode.ico</ApplicationIcon>
@@ -19,5 +20,6 @@
     <Resource Include="Assets/Notices/*.png" />
     <Resource Include="Assets/FocusMode.ico" />
     <Resource Include="Assets/FocusModeTray.ico" />
+    <EmbeddedResource Include="BrowserExtension/common/*;BrowserExtension/chromium/manifest.json;BrowserExtension/firefox/manifest.json" />
   </ItemGroup>
 </Project>

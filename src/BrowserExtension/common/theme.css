@@ -1,0 +1,49 @@
+:root {
+    color: #3a043a;
+    background: #fff9e9;
+    font-family: "Malgun Gothic", sans-serif;
+}
+
+.popup {
+    box-sizing: border-box;
+    width: 300px;
+    margin: 0;
+    padding: 18px;
+}
+
+.popup h1 {
+    margin: 0;
+    font-size: 18px;
+}
+
+p {
+    line-height: 1.6;
+}
+
+button {
+    padding: 6px 12px;
+    border: 2px solid #3a043a;
+    background: #ffd8ec;
+    color: inherit;
+    font: inherit;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.blocked {
+    display: grid;
+    min-height: 100vh;
+    margin: 0;
+    place-items: center;
+    background: #3a043a;
+    color: #fff9e9;
+}
+
+.blocked main {
+    padding: 32px;
+    text-align: center;
+}
+
+.blocked h1 {
+    color: #fff41b;
+}
